@@ -170,7 +170,7 @@ To measure it on **your** failures, label real historical failed runs in a `labe
 
 **Works and tested:** the whole pipeline, end to end on GitHub. On the sandbox, 12 of 12 planted failures
 were diagnosed correctly (infra and dependency by rules, real failures and flaky tests by the model; flaky
-cases always rated medium confidence, never high). 140 offline tests cover redaction, excerpting, rules,
+cases always rated medium confidence, never high). 141 offline tests cover redaction, excerpting, rules,
 request shape, error handling, the Slack message and escaping, the GitHub client, the evaluation maths, and
 the structure and safety properties of the workflows and the action.
 
@@ -190,7 +190,7 @@ no threading or de-duplication; GitHub Actions only.
 ```bash
 python3 -m venv .venv && source .venv/bin/activate
 pip install -r requirements-dev.txt
-scripts/test.sh                            # 140 offline tests, then the golden-set score (last line: SCORE)
+scripts/test.sh                            # 141 offline tests, then the golden-set score (last line: SCORE)
 
 python -m triage diagnose --log-file samples/logs/synthetic-flaky-notifier.log
 python -m triage diagnose --repo OWNER/REPO --run-id 123456789

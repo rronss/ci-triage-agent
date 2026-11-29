@@ -95,6 +95,22 @@ def cmd_eval(args) -> int:
     return 0
 
 
+def cmd_check(args) -> int:
+    """The quality gate: score the classifier on the golden set (the labelled samples) and fail if it is not good enough."""
+    result = evaluate(Path(args.labels), mode=args.mode, known_flaky=load_known_flaky(args.known_flaky))
+    total, abstained, errors = result["total"], result["abstained"], result["errors"]
+    correct = sum(r["label"] == r["predicted"] for r in result["rows"])
+    wrong = total - correct - abstained
+    print(format_report(result))
+    print()
+    print(f"SCORE: {correct}/{total} correct, {wrong} wrong, {abstained} left to a human, {errors} errors (mode: {args.mode})")
+    # A wrong answer is worse than "needs human review", so no wrong answer is allowed. Rules alone only decide what
+    # they recognise, so the number that must be right is set per mode.
+    passed = wrong == 0 and errors == 0 and correct >= args.min_correct
+    print(f"GATE: {'PASS' if passed else 'FAIL'} (needs 0 wrong, 0 errors and at least {args.min_correct} correct)")
+    return 0 if passed else 1
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="triage", description="Diagnose failed GitHub Actions runs.")
     sub = parser.add_subparsers(dest="command", required=True)
@@ -135,6 +151,13 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--known-flaky")
     p.add_argument("--json", action="store_true")
     p.set_defaults(func=cmd_eval)
+
+    p = sub.add_parser("check", help="Quality gate: score the golden set and fail if it is not good enough.")
+    p.add_argument("--labels", default="samples/labels.json")
+    p.add_argument("--mode", choices=MODES, default="rules")
+    p.add_argument("--min-correct", type=int, default=4, help="Fewest correct answers allowed (default 4: what rules decide).")
+    p.add_argument("--known-flaky")
+    p.set_defaults(func=cmd_check)
     return parser
 
 

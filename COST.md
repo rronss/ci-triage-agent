@@ -72,15 +72,48 @@ of it, at any rate below 10 ILS per dollar. The agent mode raises it, but it wou
 100 times the bound above, to cancel a 250 ILS saving [inference]. None of the time saving is measured yet; it needs a
 pilot. Fewer interruptions and faster feedback to developers: [no data].
 
+### Worked example: a factory that runs on inventory-app
+
+A synthetic scenario, not a measurement. A factory that makes electronic products keeps its stock in inventory-app (the
+test bed this agent watches). 50 to 100 workers use it each day and it must not go down. Inputs: 50 CI runs a week, 30%
+failing, 20 minutes to triage each, 100 ILS an hour for an engineer [testimony: stated by the author]. Assumptions made
+for the scenario, all [testimony]: 5% of failures hold up an urgent fix, 32 workers online at the busiest moment, 60 ILS
+an hour for a worker, 50% of a worker's output lost while a fix is blocked. The synthetic year has 737 failures, 22 of
+them blocking, and a mean manual triage of 19.9 minutes [inference].
+
+| Line | Calculation | Per year |
+|---|---|---|
+| Engineer time saved | 737 failures x 9.9 min / 60 x 100 ILS | 12,175 ILS |
+| Floor time not lost | 22 blocking failures x 9.9 min / 60 x 32 workers x 0.5 x 60 ILS | 3,462 ILS |
+| Benefit | | 15,637 ILS |
+| Model cost, upper bound | 737 x $0.05 x at most 10 ILS per dollar | at most 368 ILS |
+| One-off cost | 40 h build + 17 h labelling, at 100 ILS | 5,700 ILS |
+| Payback | one-off / (net per year / 52) | 19 weeks |
+
+All lines are [inference]. The floor line counts only the labour of slowed workers; the value of lost production is
+[no data]. If only part of the target is reached (benefit including the floor line):
+
+| Share of target reached | Benefit per year | Payback | Payback with 2 h a month of upkeep |
+|---|---|---|---|
+| 100% | 15,637 ILS | 19 weeks | 23 weeks |
+| 50% | 7,819 ILS | 40 weeks | 59 weeks |
+| 25% | 3,909 ILS | 84 weeks | 260 weeks |
+
+The 2 hours a month of upkeep is a sensitivity assumption; the real figure is [no data]. The agent shortens the time to
+understand a failed change. It does not keep the app available.
+
 ## 4. KPIs
 
 | KPI | Baseline | Target | How measured |
 |---|---|---|---|
 | Time to diagnosis per failed build | 20 min [testimony] | 10 min [testimony: set by the author] | Slack alert to the engineer's recorded verdict. Needs the verdict button (not built); sampled by hand in a pilot. |
-| Accuracy (precision and recall per category) | [no data] on real failures; 12 of 12 planted [evidence] | At least 80% on real versus flaky [testimony: set by the author] | `python -m triage eval` on at least 100 labelled real failures |
+| Accuracy (precision and recall per category) | [no data] on real failures; 12 of 12 planted on the sandbox and 4 of 4 planted on inventory-app's pipeline [evidence] | At least 80% on real versus flaky [testimony: set by the author] | `python -m triage eval` on at least 100 labelled real failures |
 | Diagnoses accepted unchanged | [no data] | About 70% [testimony: set by the author] | Verdict button: accepted, corrected or rejected |
-| Wrong at high confidence | [no data]; 0 of 12 planted [evidence] | Under 5% [testimony: set by the author] | Verdict button |
+| Wrong at high confidence | [no data]; 0 of 16 planted [evidence] | Under 5% [testimony: set by the author] | Verdict button |
 | Cost per diagnosis | $0.017 per single call [evidence] | At most $0.05 [testimony: set by the author] | Token counts in each record times the price. Must be re-measured for `agent` mode. |
 
-The owner of every KPI is the company. Four of the five need the engineer's verdict, which is the first thing to
+| Time from a failure that blocks an urgent fix to a known cause | [no data] | Under 10 min [testimony: set by the author] | Mark blocking failures in a pilot and time them. |
+| Failed runs per week, and time to a green run | 14 a week in the synthetic scenario [inference]; real: [no data] | Tracked, no target yet | GitHub Actions API |
+
+The owner of every KPI is the company. Four of the seven need the engineer's verdict, which is the first thing to
 build for a pilot.

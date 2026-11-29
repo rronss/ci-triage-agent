@@ -16,7 +16,7 @@ It diagnoses four kinds of failure:
 When the evidence isn't enough it says `needs_human_review` instead of guessing. The agent is **read-only**:
 it never reruns jobs, edits code, opens pull requests or deploys anything. The engineer stays in charge.
 
-![Architecture](docs/architecture.png)
+![Architecture](docs/architecture-diagram.png)
 
 ## Add it to your repository
 
@@ -170,7 +170,7 @@ To measure it on **your** failures, label real historical failed runs in a `labe
 
 **Works and tested:** the whole pipeline, end to end on GitHub. On the sandbox, 12 of 12 planted failures
 were diagnosed correctly (infra and dependency by rules, real failures and flaky tests by the model; flaky
-cases always rated medium confidence, never high). 86 offline tests cover redaction, excerpting, rules,
+cases always rated medium confidence, never high). 140 offline tests cover redaction, excerpting, rules,
 request shape, error handling, the Slack message and escaping, the GitHub client, the evaluation maths, and
 the structure and safety properties of the workflows and the action.
 
@@ -190,14 +190,16 @@ no threading or de-duplication; GitHub Actions only.
 ```bash
 python3 -m venv .venv && source .venv/bin/activate
 pip install -r requirements-dev.txt
-pytest                                     # 86 offline tests
+scripts/test.sh                            # 140 offline tests, then the golden-set score (last line: SCORE)
 
 python -m triage diagnose --log-file samples/logs/synthetic-flaky-notifier.log
 python -m triage diagnose --repo OWNER/REPO --run-id 123456789
 python -m triage notify --repo OWNER/REPO --run-id 123456789 --dry-run   # prints the Slack message
 ```
 
-Credentials: `ANTHROPIC_API_KEY` for model calls, `GITHUB_TOKEN` (or `gh auth login`) for fetching runs.
+Credentials: `ANTHROPIC_API_KEY` for model calls, `GITHUB_TOKEN` (or `gh auth login`) for fetching runs. `.env.example` lists every setting; copy it to `.env` (never committed).
+
+**Quality gate.** `python -m triage check` scores the labelled samples (the golden set, `samples/labels.json`) and exits non-zero if any answer is wrong or fewer are right than before. CI runs it on every push and pull request, with rules only, which needs no key. On pushes to `main` it also scores the model on the same set when the `ANTHROPIC_API_KEY` secret is set.
 Settings: `TRIAGE_MODEL`, `TRIAGE_EFFORT`, and `TRIAGE_FALLBACKS=0` to turn off the server-side refusal
 fallback (needed off the Claude API, e.g. on Bedrock).
 

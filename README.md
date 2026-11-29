@@ -199,7 +199,7 @@ python -m triage notify --repo OWNER/REPO --run-id 123456789 --dry-run   # print
 
 Credentials: `ANTHROPIC_API_KEY` for model calls, `GITHUB_TOKEN` (or `gh auth login`) for fetching runs. `.env.example` lists every setting; copy it to `.env` (never committed).
 
-**Quality gate.** `python -m triage check` scores the labelled samples (the golden set, `samples/labels.json`) and exits non-zero if any answer is wrong or fewer are right than before. CI runs it on every push and pull request, with rules only, which needs no key. On pushes to `main` it also scores the model on the same set when the `ANTHROPIC_API_KEY` secret is set.
+**Quality gate.** `python -m triage check` scores the labelled samples (the golden set, `samples/labels.json`) and exits non-zero if any answer is wrong or fewer are right than before. CI runs it on every push and pull request, with rules only, which needs no key. On pushes to `main` it also scores the model on the same set when the `ANTHROPIC_API_KEY` secret is set; if the model cannot be reached (a key or account problem) that step warns instead of failing, because it says nothing about quality.
 Settings: `TRIAGE_MODEL`, `TRIAGE_EFFORT`, and `TRIAGE_FALLBACKS=0` to turn off the server-side refusal
 fallback (needed off the Claude API, e.g. on Bedrock).
 

@@ -32,3 +32,14 @@ def test_the_gate_fails_when_a_rule_gives_a_wrong_answer(tmp_path, capsys):
 def test_the_gate_fails_when_too_few_are_correct(capsys):
     assert run(SAMPLES / "labels.json", "--min-correct", "5") == 1
     assert "GATE: FAIL" in capsys.readouterr().out
+
+
+def test_an_unreachable_model_is_not_run_and_not_a_wrong_answer(monkeypatch, capsys):
+    result = cli.evaluate(SAMPLES / "labels.json", mode="rules")
+    decided = [row for row in result["rows"] if row["predicted"] == row["label"]]
+    for row in decided[:2]:  # two answers the model would have given are lost to an error
+        row["source"], row["predicted"] = "error", "needs_human_review"
+    result["errors"], result["abstained"] = 2, result["abstained"] + 2
+    monkeypatch.setattr(cli, "evaluate", lambda *a, **k: result)
+    assert run(SAMPLES / "labels.json") == 2
+    assert "GATE: NOT RUN" in capsys.readouterr().out

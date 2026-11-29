@@ -105,8 +105,15 @@ def cmd_check(args) -> int:
     print()
     print(f"SCORE: {correct}/{total} correct, {wrong} wrong, {abstained} left to a human, {errors} errors (mode: {args.mode})")
     # A wrong answer is worse than "needs human review", so no wrong answer is allowed. Rules alone only decide what
-    # they recognise, so the number that must be right is set per mode.
-    passed = wrong == 0 and errors == 0 and correct >= args.min_correct
+    # they recognise, so the number that must be right is set per mode. If the model could not be reached, the score
+    # says nothing about quality: that is exit code 2, "not run", and not a failure of the golden set.
+    if wrong:
+        print(f"GATE: FAIL ({wrong} wrong answer(s); none are allowed)")
+        return 1
+    if errors:
+        print(f"GATE: NOT RUN ({errors} model call(s) failed, so the model could not be scored; check the API key and account)")
+        return 2
+    passed = correct >= args.min_correct
     print(f"GATE: {'PASS' if passed else 'FAIL'} (needs 0 wrong, 0 errors and at least {args.min_correct} correct)")
     return 0 if passed else 1
 

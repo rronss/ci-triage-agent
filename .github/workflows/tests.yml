@@ -36,4 +36,9 @@ jobs:
         run: python -m triage check --mode rules
       - name: Golden set, with the model
         if: github.event_name == 'push' && env.ANTHROPIC_API_KEY != ''
-        run: python -m triage check --mode hybrid --min-correct 8
+        # Exit code 2 means the model could not be reached (a key or account problem): a warning, not a failed golden set.
+        run: |
+          code=0
+          python -m triage check --mode hybrid --min-correct 8 || code=$?
+          if [ "$code" -eq 2 ]; then echo "::warning::The model could not be scored (see the GATE line above)"; exit 0; fi
+          exit "$code"

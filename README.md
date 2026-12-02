@@ -16,7 +16,9 @@ It diagnoses four kinds of failure:
 When the evidence isn't enough it says `needs_human_review` instead of guessing. The agent is **read-only**:
 it never reruns jobs, edits code, opens pull requests or deploys anything. The engineer stays in charge.
 
-![Architecture](docs/architecture-diagram.png)
+![How a failed run becomes a diagnosis in Slack](docs/architecture.svg)
+
+<sub>Animated diagram, drawn by `docs/make_architecture_svg.py`.</sub>
 
 ## Add it to your repository
 

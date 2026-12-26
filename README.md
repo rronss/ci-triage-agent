@@ -191,12 +191,14 @@ cases always rated medium confidence, never high). That result is for `hybrid` m
 request shape, error handling, the Slack message and escaping, the GitHub client, the evaluation maths, and
 the structure and safety properties of the workflows and the action.
 
+**Used from a second repository:** [inventory-app](https://github.com/rronss/inventory-app) runs the action on its
+own pipeline, pinned to a commit. On 2026-11-26 it diagnosed four planted failures there, two by rules and two by the
+model (screenshots in that repository's `docs/production/`). Planted failures again, so this shows the
+cross-repository setup works, not accuracy.
+
 **Not yet shown:**
 - **Accuracy on real failures.** The sandbox failures are planted and repeated, so 12 of 12 shows the system
   works, not how well it does on messy production failures. That needs a labelled set of real failed runs.
-- **Use from a second repository.** The action is exercised by this repository's own triage workflow
-  (`uses: ./`); the cross-repository form (`uses: rronss/ci-triage-agent@main`) is the same code but has not
-  yet been run from another repository.
 - **Learning from the engineer.** Verdicts are not recorded, so the agent doesn't improve from use.
 
 **Known limits:** only the latest attempt of a run is analysed; every failure posts a new Slack message with

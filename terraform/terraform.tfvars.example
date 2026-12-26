@@ -1,0 +1,5 @@
+# Copy to terraform.tfvars (not committed) and set the repository that may assume the AWS roles.
+# Format: repo:OWNER@OWNER_ID/REPO@REPO_ID. The ids are public:
+#   GET https://api.github.com/repos/OWNER/REPO  returns the repository id (id) and the owner id (owner.id).
+# The value below is this project's own repository. Replace it with yours.
+github_subject_prefix = "repo:rronss@43352774/ci-triage-agent@1393849076"

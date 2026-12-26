@@ -10,4 +10,5 @@ terraform/.terraform/
 terraform/*.tfstate
 terraform/*.tfstate.*
 terraform/*.tfplan
+terraform/*.tfvars
 terraform/crash.log

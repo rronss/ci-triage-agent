@@ -8,11 +8,32 @@ from conftest import FakeClient
 
 ASSERTION_LOG = "FAILED tests/test_orders.py::test_apply_discount - assert 240.0 == 225.0\n##[error]Process completed with exit code 1."
 
+# A retried download that worked in the end, followed by a test that really failed.
+MIXED_LOG = "WARNING: Retrying (1 of 5) after connection broken: Connection timed out\n" + ASSERTION_LOG
+
 
 def test_high_confidence_rule_skips_the_model(fake):
     d = diagnose_text("curl: (28) Connection timed out after 5001 milliseconds", client=fake)
     assert d.category == "infra_failure" and d.source == "rules"
     assert fake.calls == []
+
+
+def test_infra_rule_does_not_answer_alone_when_tests_also_failed(fake):
+    d = diagnose_text(MIXED_LOG, client=fake)
+    assert d.source == "llm" and len(fake.calls) == 1
+    body = fake.calls[0]["messages"][0]["content"]
+    assert "<rule_based_hint>" in body and "'infra_failure' (confidence medium)" in body
+
+
+def test_rules_mode_abstains_when_a_rule_and_failing_tests_disagree(fake):
+    d = diagnose_text(MIXED_LOG, mode="rules", client=fake)
+    assert d.category == NEEDS_REVIEW and d.source == "rules" and fake.calls == []
+    assert "infra_failure" in d.summary and "Connection timed out" in d.evidence[0]
+
+
+def test_rules_mode_still_answers_when_no_test_failed(fake):
+    d = diagnose_text("curl: (28) Connection timed out after 5001 milliseconds", mode="rules", client=fake)
+    assert d.category == "infra_failure" and d.confidence == "high" and fake.calls == []
 
 
 def test_unmatched_failure_goes_to_the_model(fake):

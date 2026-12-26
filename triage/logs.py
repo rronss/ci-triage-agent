@@ -41,13 +41,16 @@ def extract_excerpt(text: str, max_chars: int = 12_000, context: int = 8, tail_l
     if sum(len(line) + 1 for line in lines) <= max_chars:
         return "\n".join(lines)
 
+    # The tail is its own window and error windows stop where it starts. Otherwise a long error block that runs
+    # into the tail is merged with it into one window that is too big, and only its end survives.
+    tail_start = max(0, n - tail_lines)
     windows: list[list[int]] = []
     for i, line in enumerate(lines):
         prio = 2 if _HIGH.search(line) else 1 if _MEDIUM.search(line) else 0
-        if prio:
-            windows.append([max(0, i - context), min(n, i + context + 1), prio])
-    windows.append([max(0, n - tail_lines), n, 3])
-    merged = _merge(windows)
+        start, end = max(0, i - context), min(tail_start, i + context + 1)
+        if prio and start < end:
+            windows.append([start, end, prio])
+    merged = _merge(windows) + [[tail_start, n, 3]]
 
     def size(w: list[int]) -> int:
         return sum(len(line) + 1 for line in lines[w[0] : w[1]])
@@ -60,6 +63,7 @@ def extract_excerpt(text: str, max_chars: int = 12_000, context: int = 8, tail_l
             chosen.append(w)
             budget -= s
         elif not chosen:
+            # The tail comes first. If even the tail is too big, keep its end: the last lines say how the job ended.
             start = w[1]
             used = 0
             while start > w[0] and used + len(lines[start - 1]) + 1 <= budget:
@@ -67,6 +71,17 @@ def extract_excerpt(text: str, max_chars: int = 12_000, context: int = 8, tail_l
                 used += len(lines[start]) + 1
             chosen.append([start, w[1], w[2]])
             budget -= used
+        else:
+            # An error window too big for what is left: keep its beginning instead of dropping it whole, because
+            # the first error lines usually name the cause and the later ones repeat it.
+            end = w[0]
+            used = 0
+            while end < w[1] and used + len(lines[end]) + 1 <= budget:
+                used += len(lines[end]) + 1
+                end += 1
+            if end > w[0]:
+                chosen.append([w[0], end, w[2]])
+                budget -= used
 
     chosen.sort()
     out: list[str] = []

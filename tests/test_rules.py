@@ -37,3 +37,10 @@ def test_known_flaky_only_when_every_failure_is_listed():
     assert rules.match(log, known).category == FLAKY_TEST
     assert rules.match(log + "\nFAILED tests/test_orders.py::test_apply_discount - assert", known) is None
     assert rules.match(log) is None
+
+
+def test_has_test_failures_sees_pytest_failures_and_assertion_errors():
+    assert rules.has_test_failures("FAILED tests/test_orders.py::test_apply_discount - assert 240.0 == 225.0")
+    assert rules.has_test_failures("E   AssertionError: expected 3 items")
+    assert not rules.has_test_failures("curl: (28) Connection timed out\nERROR: No matching distribution found for x")
+    assert not rules.has_test_failures("3 passed, 0 FAILED in 0.2s")  # FAILED must start the line, as pytest prints it

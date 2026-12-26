@@ -73,6 +73,11 @@ RULES = [
 _FAILED_TEST = re.compile(r"^FAILED (\S+)", re.M)
 
 
+def has_test_failures(text: str) -> bool:
+    """True when the log clearly shows tests that ran and failed (pytest FAILED lines or an AssertionError)."""
+    return bool(_FAILED_TEST.search(text)) or "AssertionError" in text
+
+
 def _line_containing(text: str, pos: int) -> str:
     start = text.rfind("\n", 0, pos) + 1
     end = text.find("\n", pos)

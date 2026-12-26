@@ -34,9 +34,26 @@ def diagnose_text(
 
     text, redactions = prepare(log_text)
     rule = None if mode == "llm" else rules.match(text, known_flaky)
+    # A rule's pattern is searched in the whole log. If tests also failed, the line it matched (a retried download,
+    # a test that prints "503 Service Unavailable") may not be the cause. So a high-confidence rule does not answer
+    # alone then: it is lowered to medium, which makes it a hint for the model like any other medium rule.
+    contested = rule is not None and rule.confidence == "high" and rules.has_test_failures(text)
+    if contested:
+        rule.confidence = "medium"
     toolbox = None
 
-    if mode == "rules":
+    if mode == "rules" and contested:
+        # There is no model to ask and the evidence points two ways, so say that instead of guessing.
+        diagnosis = Diagnosis(
+            category=NEEDS_REVIEW,
+            confidence="low",
+            summary=f"A rule matched ({rule.category}), but tests also failed in this log, so the rule alone "
+                    "cannot tell which is the cause.",
+            evidence=rule.evidence,
+            next_step="Triage this failure manually from the run logs.",
+            source="rules",
+        )
+    elif mode == "rules":
         diagnosis = rule or Diagnosis(
             category=NEEDS_REVIEW,
             confidence="low",

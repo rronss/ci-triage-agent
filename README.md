@@ -1,5 +1,9 @@
 # CI Triage Agent
 
+[![Tests](https://github.com/rronss/ci-triage-agent/actions/workflows/tests.yml/badge.svg)](https://github.com/rronss/ci-triage-agent/actions/workflows/tests.yml) ![Python 3.12](https://img.shields.io/badge/Python-3.12-3776AB?style=flat-square&logo=python&logoColor=white) ![GitHub Actions](https://img.shields.io/badge/GitHub_Actions-composite_action-2088FF?style=flat-square&logo=githubactions&logoColor=white) ![Slack](https://img.shields.io/badge/Slack-incoming_webhook-4A154B?style=flat-square&logo=slack&logoColor=white) ![Terraform](https://img.shields.io/badge/Terraform-AWS_OIDC_roles-7B42BC?style=flat-square&logo=terraform&logoColor=white)
+
+[Add it to your repository](#add-it-to-your-repository) · [How it works](#how-a-diagnosis-works) · [Safety](#safety-model) · [Cost](#cost-and-speed) · [Evaluation](#evaluating-it) · [Status](#status) · [Run it locally](#run-it-locally)
+
 When a GitHub Actions pipeline fails, this agent reads the job log, works out **why**, and posts the
 diagnosis to Slack: the likely cause, how confident it is, the log lines that support it, and what to try
 next. It turns "open the run and read 2,000 lines" into a message the on-call engineer can check in seconds.
@@ -48,8 +52,9 @@ permissions:
 
 jobs:
   triage:
-    if: github.event.workflow_run.conclusion == 'failure'
+    if: github.event.workflow_run.conclusion == 'failure' || github.event.workflow_run.conclusion == 'timed_out'
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - uses: rronss/ci-triage-agent@main   # pin a commit SHA once you depend on it
         with:
@@ -89,7 +94,8 @@ named `diagnosis-<run id>`: the full record, including the model used and token 
    failed code.
 3. Timestamps and ANSI codes are stripped, then **secret-shaped values are redacted** on the full text.
 4. **Rules** catch unambiguous cases (network timeout, disk full, unresolvable package, ...). A
-   high-confidence rule answers directly, with no model call.
+   high-confidence rule answers directly, with no model call, unless the log also shows failing tests: then
+   the rule is only a hint for the model (in `rules` mode, with no model to ask, the answer is `needs_human_review`).
 5. Otherwise an **excerpt** (error lines with context plus the tail, at most 12k characters) goes to the
    model with the run's metadata and any rule hint. The model returns structured JSON.
 6. Anything unclear, refused, truncated or unparseable becomes `needs_human_review`.
@@ -114,6 +120,10 @@ if it answers in text, and told when its last step is used up. If it still does 
 `cloudtrail:LookupEvents`, and the role in `terraform/` allows nothing else. CloudTrail event history lags by up
 to about 15 minutes, so the agent can see earlier changes reliably but a call made seconds ago may not appear.
 
+To create that role with `terraform/`, first copy `terraform/terraform.tfvars.example` to `terraform/terraform.tfvars`
+and set `github_subject_prefix` to your own repository. The variable has no default, so the role never trusts a
+repository you did not name.
+
 Every tool result is redacted and capped at 6,000 characters before the model sees it, and the model is told
 that tool output is untrusted data. The steps taken are saved in the diagnosis record (`steps`) and named in the
 Slack message. The model calls and tokens are summed in `usage`, so a diagnosis costs more than in `hybrid` mode.
@@ -125,24 +135,28 @@ Slack message. The model calls and tokens are summed in `usage`, so a diagnosis 
   so a malicious pull request cannot execute code in a job that holds your secrets.
 - **Logs are untrusted.** Anyone who can trigger your pipeline can influence its log. The model is told to
   treat log text as data and never follow instructions in it, and Slack output is escaped so a log cannot
-  inject `@channel` mentions or links.
+  inject `@channel` mentions or links. A URL copied from a log is rewritten to `hxxp://` or `hxxps://`, so
+  it stays readable but is no longer a ready-made link.
 - **Redaction before the model.** Tokens, keys, passwords, private keys, URL credentials and emails are
   blanked before any text leaves GitHub. This is pattern-based and will miss secrets with no recognisable shape.
 - **Fails loudly.** A missing Slack webhook fails the run; an unavailable model produces a visible
-  `needs_human_review` message, never silence.
+  `needs_human_review` message, never silence. If the triage itself breaks (a GitHub error, a run with no
+  failed job), it still posts a short "Triage could not complete" notice and the triage run fails.
 - **Your logs go to a third party.** In `agent`, `hybrid` and `llm` mode, redacted log excerpts are sent to the
   Anthropic API. Use `mode: rules` if that is not acceptable.
 
 ## Cost and speed
 
-Measured on the sandbox pipeline below, not on a production workload:
+Measured on the sandbox pipeline below, not on a production workload. Both figures were written here on 2026-10-13
+and are for `hybrid` mode (one model call per diagnosis); `agent` mode, the action's default since 2026-11-24, did not
+exist then:
 
 - **Speed:** the diagnosis reached Slack about 25 seconds after the pipeline failed (median of 12 runs).
 - **Cost:** about $0.017 per model diagnosis on Claude Sonnet 5.5 (6,547 input and 354 output tokens, $2 / $10
   per million), roughly twice that on Opus 5.5. Failures decided by rules cost nothing. At 15 failures a
   week that is at most about $0.25 a week.
-- **Agent mode** makes several model calls per diagnosis, so it costs more than this single-call figure. It has not
-  been measured yet.
+- **Agent mode**, now the default, makes several model calls per diagnosis, so it costs more than this single-call
+  figure. It has not been measured yet.
 
 ## Evaluating it
 
@@ -172,7 +186,8 @@ To measure it on **your** failures, label real historical failed runs in a `labe
 
 **Works and tested:** the whole pipeline, end to end on GitHub. On the sandbox, 12 of 12 planted failures
 were diagnosed correctly (infra and dependency by rules, real failures and flaky tests by the model; flaky
-cases always rated medium confidence, never high). 141 offline tests cover redaction, excerpting, rules,
+cases always rated medium confidence, never high). That result is for `hybrid` mode and was written here on
+2026-10-13, before `agent` mode existed. 164 offline tests cover redaction, excerpting, rules,
 request shape, error handling, the Slack message and escaping, the GitHub client, the evaluation maths, and
 the structure and safety properties of the workflows and the action.
 
@@ -192,7 +207,7 @@ no threading or de-duplication; GitHub Actions only.
 ```bash
 python3 -m venv .venv && source .venv/bin/activate
 pip install -r requirements-dev.txt
-scripts/test.sh                            # 141 offline tests, then the golden-set score (last line: SCORE)
+scripts/test.sh                            # 164 offline tests, then the golden-set score (last line: SCORE)
 
 python -m triage diagnose --log-file samples/logs/synthetic-flaky-notifier.log
 python -m triage diagnose --repo OWNER/REPO --run-id 123456789

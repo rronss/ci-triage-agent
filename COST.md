@@ -23,11 +23,11 @@ nothing is estimated in its place.
 Each diagnosis record saves `usage` (`input_tokens`, `output_tokens`, `model_calls`) and `steps`, so the cost of
 every diagnosis can be computed afterwards. The 12 of 12 planted failures and the 25-second time to Slack (median,
 range 16 to 51 s) [evidence] come from planted failures repeated: they show the loop works, not accuracy on real
-failures [no data].
+failures [no data]. Both figures are for `hybrid` mode: they were first written in the README on 2026-10-13, before
+`agent` mode existed (it became the action's default on 2026-11-24).
 
-**Anthropic spend, read from the Console on 2026-11-24:** $5.00 credit granted 2026-09-28; $4.02 left; about $0.98
-spent in total [inference: 5.00 − 4.02]; $0.29 in the last 30 days, all on Claude Sonnet 5.5 [evidence]. Auto-reload
-is off, so requests stop when the balance runs out [evidence].
+**Anthropic spend, read from the Console on 2026-11-24:** $0.29 in the last 30 days, all on Claude Sonnet 5.5
+[evidence].
 
 ## 2. AWS cloud cost
 
@@ -111,7 +111,6 @@ understand a failed change. It does not keep the app available.
 | Diagnoses accepted unchanged | [no data] | About 70% [testimony: set by the author] | Verdict button: accepted, corrected or rejected |
 | Wrong at high confidence | [no data]; 0 of 16 planted [evidence] | Under 5% [testimony: set by the author] | Verdict button |
 | Cost per diagnosis | $0.017 per single call [evidence] | At most $0.05 [testimony: set by the author] | Token counts in each record times the price. Must be re-measured for `agent` mode. |
-
 | Time from a failure that blocks an urgent fix to a known cause | [no data] | Under 10 min [testimony: set by the author] | Mark blocking failures in a pilot and time them. |
 | Failed runs per week, and time to a green run | 14 a week in the synthetic scenario [inference]; real: [no data] | Tracked, no target yet | GitHub Actions API |
 

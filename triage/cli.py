@@ -4,11 +4,13 @@ import argparse
 import json
 import os
 import sys
+import traceback
 from pathlib import Path
 
 from .diagnose import MODES, diagnose_run, diagnose_text, prepare
 from .evaluate import evaluate, format_report
-from .models import Diagnosis
+from .models import NEEDS_REVIEW, Diagnosis
+from .redact import redact
 from .slack import build_message, post
 
 
@@ -53,8 +55,25 @@ def cmd_notify(args) -> int:
         return 1
 
     known = load_known_flaky(args.known_flaky)
-    d, meta = diagnose_run(args.repo, args.run_id, mode=args.mode, known_flaky=known)
     run_url = f"https://github.com/{args.repo}/actions/runs/{args.run_id}"
+    failed = False
+    try:
+        d, meta = diagnose_run(args.repo, args.run_id, mode=args.mode, known_flaky=known)
+    except Exception as exc:
+        # The triage itself broke (GitHub returned an error, the run has no failed job, no token, ...). The engineer
+        # must still hear about it, so the traceback goes to the job log and a short notice goes to Slack in place
+        # of a diagnosis. The command then exits non-zero, so the triage run shows as failed.
+        traceback.print_exc()
+        failed = True
+        reason, _ = redact(f"{type(exc).__name__}: {exc}")
+        meta = {"repository": args.repo}
+        d = Diagnosis(
+            category=NEEDS_REVIEW,
+            confidence="low",
+            summary=f"Triage could not complete ({reason[:300]}).",
+            next_step="Triage this failure manually from the run logs.",
+            source="error",
+        )
     # Keep a record of the full diagnosis before posting, so it survives a Slack failure.
     record = json.dumps({"run_url": run_url, "meta": meta, "diagnosis": d.to_dict()}, indent=2)
     print(record)
@@ -64,10 +83,10 @@ def cmd_notify(args) -> int:
     payload = build_message(d, meta, run_url)
     if args.dry_run:
         print(json.dumps(payload, indent=2))
-        return 0
+        return 1 if failed else 0
     post(webhook, payload)
     print(f"Posted diagnosis for run {args.run_id} to Slack ({d.category}, {d.confidence})")
-    return 0
+    return 1 if failed else 0
 
 
 def cmd_download(args) -> int:

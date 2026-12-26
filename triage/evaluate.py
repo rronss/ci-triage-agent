@@ -16,6 +16,13 @@ def load_labels(path: Path) -> list[dict]:
 
 def evaluate(labels_path: Path, mode: str = "hybrid", known_flaky: tuple[str, ...] = (), client=None) -> dict:
     entries = load_labels(labels_path)
+    # Check the labels before any log is diagnosed. A label must be one of the four real categories: a typo, or
+    # "needs_human_review" (the classifier's way to abstain, not a right answer), would otherwise crash the
+    # confusion table below with a KeyError.
+    for entry in entries:
+        if entry["label"] not in LABELLED:
+            raise ValueError(f"{labels_path}: entry {entry['id']!r} has label {entry['label']!r}; "
+                             f"it must be one of {', '.join(LABELLED)}")
     rows = []
     for entry in entries:
         log = (labels_path.parent / entry["log"]).read_text(encoding="utf-8")

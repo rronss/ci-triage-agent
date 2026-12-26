@@ -1,8 +1,10 @@
 import json
+import subprocess
 from types import SimpleNamespace
 
 import pytest
 
+from triage import github
 from triage.dataset import build_dataset
 from triage.github import GitHubClient
 
@@ -64,3 +66,27 @@ def test_build_dataset_labels_from_case_code_and_dedupes(tmp_path):
     assert labels[0]["label"] == "real_failure" and (tmp_path / labels[0]["log"]).exists()
     assert build_dataset(gh, "o/r", tmp_path) == []
     assert len(json.loads((tmp_path / "labels.json").read_text())) == 1
+
+
+def test_gh_token_lookup_gives_up_after_a_timeout(monkeypatch):
+    monkeypatch.delenv("GITHUB_TOKEN", raising=False)
+    monkeypatch.delenv("GH_TOKEN", raising=False)
+    monkeypatch.setattr(github.shutil, "which", lambda name: "/usr/bin/gh")
+    seen = {}
+
+    def hangs(command, **kwargs):
+        seen.update(kwargs)
+        raise subprocess.TimeoutExpired(command, kwargs["timeout"])
+
+    monkeypatch.setattr(github.subprocess, "run", hangs)
+    assert github.find_token() is None
+    assert seen["timeout"] == 10
+
+
+def test_own_session_retries_github_server_errors_and_nothing_else():
+    session = GitHubClient(token="t").session
+    retry = session.get_adapter("https://api.github.com/repos/o/r").max_retries
+    assert retry.total == 3 and set(retry.allowed_methods) == {"GET"}
+    assert set(retry.status_forcelist) == {500, 502, 503, 504}  # not 401, 403 or 404: those will not change
+    # Plain http is never used for the API, so it keeps the default: no retries.
+    assert session.get_adapter("http://example.test").max_retries.total == 0

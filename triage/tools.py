@@ -139,10 +139,15 @@ class Toolbox:
 
     # ---- log tools
     def _search_logs(self, pattern: str, context: int = 1) -> str:
-        pattern = str(pattern)[:MAX_PATTERN_CHARS]
+        pattern = str(pattern)
+        if len(pattern) > MAX_PATTERN_CHARS:
+            # Cutting the pattern short would search for something the model did not ask for, so say no instead.
+            return (f"The pattern is too long ({len(pattern)} characters; the limit is {MAX_PATTERN_CHARS}). "
+                    "Use a shorter one.")
         try:
             rx = re.compile(pattern, re.I)
         except re.error:
+            # Not a valid regular expression (for example "upload(2"): search for it as plain text.
             rx = re.compile(re.escape(pattern), re.I)
         context, out, matches, printed_to = _clamp(context, 0, 5, 1), [], 0, -1
         for i, line in enumerate(self.lines):

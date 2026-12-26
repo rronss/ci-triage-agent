@@ -2,6 +2,7 @@ import json
 from types import SimpleNamespace
 
 import pytest
+import requests
 
 from triage import cli, slack
 from triage.models import Diagnosis
@@ -73,6 +74,21 @@ def test_log_derived_text_cannot_create_mentions_or_links():
     text = all_text(payload)
     assert "<!channel>" not in text and "<https://evil.example" not in text
     assert "&lt;!channel&gt;" in text and "&amp; more" in text
+
+
+def test_urls_in_log_derived_text_are_not_clickable_but_the_run_link_is():
+    bare = "see https://evil.example/login and HTTP://evil.example/x"
+    payload = slack.build_message(
+        diagnosis(summary=bare, evidence=[bare], next_step=bare),
+        {"repository": "acme/shop", "workflow": bare, "branch": "main"},
+        RUN_URL,
+    )
+    text = all_text(payload)
+    assert "evil.example" in text  # still readable
+    assert "https://evil.example" not in text and "HTTP://evil.example" not in text
+    assert "hxxps://evil.example/login" in text and "hxxp://evil.example/x" in text
+    # The links this module builds itself are untouched.
+    assert f"<{RUN_URL}|View run>" in text and "<https://github.com/acme/shop|acme/shop>" in text
 
 
 def test_a_hostile_repository_name_cannot_inject_a_link():
@@ -178,6 +194,40 @@ def test_record_is_saved_even_when_slack_fails(notify_env, monkeypatch, tmp_path
     with pytest.raises(RuntimeError):
         cli.main(["notify", "--repo", "o/r", "--run-id", "7", "--out", str(out)])
     assert json.loads(out.read_text())["diagnosis"]["category"] == "flaky_test"
+
+
+@pytest.mark.parametrize("error, shown", [
+    (ValueError("Run 7 has no failed jobs (conclusion: cancelled)."), "Run 7 has no failed jobs"),
+    (requests.HTTPError("502 Server Error: Bad Gateway for url: https://api.github.com/repos/o/r/actions/runs/7"),
+     "502 Server Error"),
+])
+def test_notify_still_tells_slack_when_the_triage_itself_fails(notify_env, monkeypatch, capsys, tmp_path, error, shown):
+    monkeypatch.setenv("SLACK_WEBHOOK_URL", "https://hooks.slack.com/services/T/B/x")
+
+    def broken(repo, run_id, **kwargs):
+        raise error
+
+    monkeypatch.setattr(cli, "diagnose_run", broken)
+    out = tmp_path / "diagnosis.json"
+    assert cli.main(["notify", "--repo", "o/r", "--run-id", "7", "--out", str(out)]) == 1  # the triage run fails
+    _, payload = notify_env[0]
+    text = all_text(payload)
+    assert "Needs human review" in text and "Triage could not complete" in text and shown in text
+    assert RUN_URL in text and "<https://github.com/o/r|o/r>" in text
+    assert json.loads(out.read_text())["diagnosis"]["source"] == "error"
+    assert type(error).__name__ in capsys.readouterr().err  # the traceback is in the job log
+
+
+def test_notify_failure_with_dry_run_prints_the_notice_and_exits_non_zero(notify_env, monkeypatch, capsys):
+    monkeypatch.delenv("SLACK_WEBHOOK_URL", raising=False)
+
+    def broken(repo, run_id, **kwargs):
+        raise RuntimeError("No GitHub token found. Set GITHUB_TOKEN, or log in with 'gh auth login'.")
+
+    monkeypatch.setattr(cli, "diagnose_run", broken)
+    assert cli.main(["notify", "--repo", "o/r", "--run-id", "7", "--dry-run"]) == 1
+    assert notify_env == []
+    assert "Triage could not complete (RuntimeError: No GitHub token found. Set GITHUB_TOKEN" in capsys.readouterr().out
 
 
 @pytest.mark.parametrize("unset", ["missing", "empty"])

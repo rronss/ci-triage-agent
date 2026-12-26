@@ -5,9 +5,13 @@ import shutil
 import subprocess
 
 import requests
+from requests.adapters import HTTPAdapter
+from urllib3.util.retry import Retry
 
 API = "https://api.github.com"
 FAILED_CONCLUSIONS = ("failure", "timed_out")
+# GitHub server errors that usually pass on their own. Only these are retried: a 401, 403 or 404 will not change.
+RETRY_STATUSES = (500, 502, 503, 504)
 
 
 def find_token() -> str | None:
@@ -15,7 +19,11 @@ def find_token() -> str | None:
     if token:
         return token
     if shutil.which("gh"):
-        result = subprocess.run(["gh", "auth", "token"], capture_output=True, text=True)
+        try:
+            # The timeout stops a `gh` that waits for input (a login prompt, a keychain dialog) from hanging the run.
+            result = subprocess.run(["gh", "auth", "token"], capture_output=True, text=True, timeout=10)
+        except subprocess.TimeoutExpired:
+            return None
         if result.returncode == 0 and result.stdout.strip():
             return result.stdout.strip()
     return None
@@ -23,10 +31,16 @@ def find_token() -> str | None:
 
 class GitHubClient:
     def __init__(self, token: str | None = None, session=None):
-        self.session = session or requests.Session()
+        if session is None:
+            session = requests.Session()
+            # Try a GET again, up to 3 times with a growing pause, when the connection fails or GitHub answers
+            # with a server error. Without this, one short GitHub hiccup means no diagnosis at all.
+            retry = Retry(total=3, backoff_factor=1, status_forcelist=RETRY_STATUSES, allowed_methods=("GET",))
+            session.mount("https://", HTTPAdapter(max_retries=retry))
+        self.session = session
         token = token or find_token()
         if not token:
-            raise RuntimeError("No GitHub token: set GITHUB_TOKEN, or log in with 'gh auth login'.")
+            raise RuntimeError("No GitHub token found. Set GITHUB_TOKEN, or log in with 'gh auth login'.")
         self.session.headers.update(
             {
                 "Authorization": f"Bearer {token}",

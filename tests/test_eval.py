@@ -1,4 +1,7 @@
+import json
 from pathlib import Path
+
+import pytest
 
 from triage.evaluate import evaluate, format_report
 
@@ -25,3 +28,12 @@ def test_known_flaky_list_lifts_flaky_recall_only_for_listed_tests():
 def test_report_is_readable():
     text = format_report(evaluate(LABELS, mode="rules"))
     assert "precision" in text and "Confusion" in text and "Misses:" in text
+
+
+@pytest.mark.parametrize("bad_label", ["needs_human_review", "infra"])
+def test_a_label_that_is_not_a_real_category_is_rejected_with_a_clear_error(tmp_path, bad_label):
+    (tmp_path / "x.log").write_text("curl: (28) Connection timed out")
+    labels = tmp_path / "labels.json"
+    labels.write_text(json.dumps([{"id": "sample-1", "log": "x.log", "label": bad_label}]))
+    with pytest.raises(ValueError, match=f"'sample-1' has label '{bad_label}'"):
+        evaluate(labels, mode="rules")

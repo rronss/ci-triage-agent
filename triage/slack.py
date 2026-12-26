@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import re
+
 import requests
 
 from .models import DEPENDENCY_ENV, FLAKY_TEST, INFRA_FAILURE, NEEDS_REVIEW, REAL_FAILURE, Diagnosis
@@ -20,11 +22,18 @@ COLORS = {
     NEEDS_REVIEW: "#98A2B3",  # grey
 }
 MAX_TEXT = 2800  # Slack section text limit is 3000
+_URL_SCHEME = re.compile(r"http(s?)://", re.I)
 
 
 def escape(text: str) -> str:
-    """Escape Slack control characters so log-derived text cannot create mentions or links."""
-    return text.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
+    """Escape Slack control characters so log-derived text cannot create mentions or links.
+
+    Slack also turns a bare URL into a clickable link, so http:// and https:// are rewritten to hxxp:// and
+    hxxps://: the address stays readable but is no longer a ready-made link. The run link and the repository link
+    are built by this module, never passed through here, so they stay real links.
+    """
+    text = text.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
+    return _URL_SCHEME.sub(r"hxxp\1://", text)
 
 
 def _clip(text: str, limit: int = MAX_TEXT) -> str:

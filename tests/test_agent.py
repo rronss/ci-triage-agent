@@ -3,16 +3,12 @@ import json
 from datetime import datetime, timezone
 from types import SimpleNamespace
 
-import pytest
-
 from triage import aws
 from triage.diagnose import diagnose_run, diagnose_text
 from triage.investigate import SUBMIT
 from triage.models import NEEDS_REVIEW
 from triage.slack import build_message
 from triage.tools import Toolbox
-
-from conftest import ANSWER
 
 ASSERTION_LOG = "FAILED tests/test_orders.py::test_apply_discount - assert 240.0 == 225.0\n##[error]Process completed with exit code 1."
 SUBMIT_REAL = {"category": "real_failure", "confidence": "high", "summary": "A change broke the discount.",
@@ -83,6 +79,13 @@ def test_rule_match_still_skips_the_model():
     model = ScriptedModel()
     d = diagnose_text("curl: (28) Connection timed out after 5001 milliseconds", mode="agent", client=model)
     assert d.source == "rules" and model.calls == []
+
+
+def test_rule_match_goes_to_the_agent_when_tests_also_failed():
+    model = ScriptedModel(submit())
+    d = diagnose_text("WARNING: Connection timed out, retrying\n" + ASSERTION_LOG, mode="agent", client=model)
+    assert d.source == "llm" and len(model.calls) == 1
+    assert "<rule_based_hint>" in model.calls[0]["messages"][0]["content"]
 
 
 def test_the_agent_investigates_then_submits():
@@ -217,6 +220,15 @@ def test_search_logs_handles_a_bad_regex_and_no_match():
     box = Toolbox("call upload(2 failed\nok")
     assert "L1: call upload(2 failed" in box.call("search_logs", {"pattern": "upload(2"})  # not a valid regex: literal
     assert "No line matches" in box.call("search_logs", {"pattern": "nothing like this"})
+
+
+def test_search_logs_refuses_an_overlong_pattern_instead_of_cutting_it():
+    from triage.tools import MAX_PATTERN_CHARS
+
+    box = Toolbox("a" * 500 + "\nok")
+    assert "L1:" in box.call("search_logs", {"pattern": "a" * MAX_PATTERN_CHARS})
+    out = box.call("search_logs", {"pattern": "a" * (MAX_PATTERN_CHARS + 1)})
+    assert "too long" in out and "L1:" not in out
 
 
 def test_read_log_lines_is_bounded():

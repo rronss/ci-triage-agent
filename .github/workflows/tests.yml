@@ -5,12 +5,17 @@ on:
     branches: [main]
   pull_request:
 
+# The jobs only read the repository: nothing here pushes, comments or deploys.
+permissions:
+  contents: read
+
 jobs:
   pytest:
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
         with:
           python-version: "3.12"
           cache: pip
@@ -22,11 +27,10 @@ jobs:
   # give a wrong answer, or decide fewer than they did before. The model step runs only on main and only where the key exists.
   golden-set:
     runs-on: ubuntu-latest
-    env:
-      ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+    timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
         with:
           python-version: "3.12"
           cache: pip
@@ -35,9 +39,14 @@ jobs:
       - name: Golden set, rules only
         run: python -m triage check --mode rules
       - name: Golden set, with the model
-        if: github.event_name == 'push' && env.ANTHROPIC_API_KEY != ''
-        # Exit code 2 means the model could not be reached (a key or account problem): a warning, not a failed golden set.
+        if: github.event_name == 'push'
+        # The key is given to this step only, so the checkout, the install and the rules-only step never see it.
+        env:
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+        # No key (the secret is not set): skip. Exit code 2 means the model could not be reached (a key or account
+        # problem): a warning, not a failed golden set.
         run: |
+          if [ -z "$ANTHROPIC_API_KEY" ]; then echo "::notice::ANTHROPIC_API_KEY is not set, so the model was not scored"; exit 0; fi
           code=0
           python -m triage check --mode hybrid --min-correct 8 || code=$?
           if [ "$code" -eq 2 ]; then echo "::warning::The model could not be scored (see the GATE line above)"; exit 0; fi

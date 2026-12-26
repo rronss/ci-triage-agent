@@ -9,6 +9,7 @@ import pytest
 import yaml
 
 from triage.dataset import CASE_LABELS
+from triage.github import FAILED_CONCLUSIONS
 
 ROOT = Path(__file__).resolve().parent.parent
 DEMO = ROOT / "demo-app"
@@ -72,7 +73,9 @@ def test_triage_workflow_watches_ci_and_only_reacts_to_failures():
     trigger = workflow["_on"]["workflow_run"]
     assert trigger["workflows"] == [load("ci.yml")["name"]]
     assert trigger["types"] == ["completed"]
-    assert workflow["jobs"]["triage"]["if"] == "github.event.workflow_run.conclusion == 'failure'"
+    # The same conclusions the code treats as failed (triage.github.FAILED_CONCLUSIONS), and no others.
+    conclusion = "github.event.workflow_run.conclusion"
+    assert workflow["jobs"]["triage"]["if"] == " || ".join(f"{conclusion} == '{c}'" for c in FAILED_CONCLUSIONS)
     assert workflow["permissions"] == {"actions": "read", "contents": "read", "id-token": "write"}
 
 
@@ -132,9 +135,35 @@ def test_deploy_job_runs_only_after_passing_tests_and_only_when_configured():
 
 def test_only_the_deploy_job_may_request_a_cloud_token():
     workflow = load("ci.yml")
-    assert "permissions" not in workflow  # the test job keeps the default, read-only permissions
+    assert workflow["permissions"] == {"contents": "read"}  # the default for every job, set explicitly
     assert workflow["jobs"]["deploy"]["permissions"] == {"id-token": "write", "contents": "read"}
-    assert "permissions" not in workflow["jobs"]["test"]
+    assert "permissions" not in workflow["jobs"]["test"]  # the test job keeps the read-only default
+
+
+def test_tests_workflow_is_read_only_and_gives_the_api_key_to_one_step_only():
+    workflow = load("tests.yml")
+    assert workflow["permissions"] == {"contents": "read"}
+    assert "env" not in workflow
+    for job in workflow["jobs"].values():
+        assert "env" not in job and "permissions" not in job and job["timeout-minutes"] <= 15
+    steps = [step for job in workflow["jobs"].values() for step in job["steps"]]
+    with_key = [step for step in steps if "ANTHROPIC_API_KEY" in str(step.get("env", {}))]
+    assert [step["name"] for step in with_key] == ["Golden set, with the model"]
+    # Without the secret the step must skip itself before it calls the model.
+    script = with_key[0]["run"]
+    assert script.index('[ -z "$ANTHROPIC_API_KEY" ]') < script.index("triage check --mode hybrid")
+
+
+def test_third_party_actions_are_pinned_to_a_full_commit_sha():
+    # A tag such as v4 can be moved to different code later; a 40-character commit SHA cannot.
+    steps = yaml.safe_load((ROOT / "action.yml").read_text())["runs"]["steps"]
+    for path in sorted(WORKFLOWS.glob("*.yml")):
+        for job in load(path.name)["jobs"].values():
+            steps = steps + job["steps"]
+    used = [step["uses"] for step in steps if "uses" in step]
+    assert len(used) >= 8
+    for reference in used:
+        assert reference == "./" or re.fullmatch(r"[\w.-]+/[\w.-]+@[0-9a-f]{40}", reference), reference
 
 
 def test_deploy_uses_a_role_from_a_repo_variable_and_no_stored_keys():

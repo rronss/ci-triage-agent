@@ -65,7 +65,9 @@ def test_example_for_other_repos_is_valid_and_complete():
     assert workflow["_on"]["workflow_run"]["types"] == ["completed"]
     assert workflow["permissions"] == {"actions": "read", "contents": "read"}
     job = workflow["jobs"]["triage"]
-    assert job["if"] == "github.event.workflow_run.conclusion == 'failure'"
+    assert job["if"] == ("github.event.workflow_run.conclusion == 'failure' || "
+                         "github.event.workflow_run.conclusion == 'timed_out'")
+    assert job["timeout-minutes"] == 10
     step = job["steps"][0]
     assert re.fullmatch(r"rronss/ci-triage-agent@\S+", step["uses"])
     required = {name for name, spec in ACTION["inputs"].items() if spec["required"]}
